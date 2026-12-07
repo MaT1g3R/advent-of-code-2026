@@ -1,21 +1,29 @@
 """Advent of Code 2026 — Day 01."""
 
+from typing import Iterable
+
 from aoc.runner import run_day_cli
+from collections import Counter
 
-
-def parse(raw: str) -> str:
+def parse(raw: str) -> Iterable[int]:
     """Parse raw puzzle input."""
-    return raw.rstrip("\n")
+    return map(int, raw.rstrip("\n").split())
 
 
-def part1(data: str) -> object:
+def part1(data: Iterable[int]) -> object:
     """Solve part 1."""
-    raise NotImplementedError
+    r = 1
+    for x, _ in Counter(data).most_common(3):
+        r *= x
+    return r
 
 
-def part2(data: str) -> object:
+def part2(data: Iterable[int]) -> object:
     """Solve part 2."""
-    raise NotImplementedError
+    r = 1
+    for x, _ in Counter(data).most_common()[-3:]:
+        r *= x
+    return r
 
 
 if __name__ == "__main__":
