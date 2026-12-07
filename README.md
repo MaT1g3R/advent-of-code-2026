@@ -7,7 +7,7 @@ Zero-dependency Python 3.12+ repository for [Advent of Code 2026](https://advent
 ```text
 .
 ├── aoc/                # CLI, input fetcher, runner, and puzzle helpers
-│   ├── client.py       # Cached puzzle input downloader
+│   ├── client.py       # Cached puzzle input and example downloader
 │   ├── graph.py        # BFS and Dijkstra helpers
 │   ├── grid.py         # Point, direction vectors, and 2D Grid[T]
 │   ├── io.py           # Input path resolution and .env loader
@@ -39,8 +39,10 @@ Inputs are cached under `inputs/dayXX.txt` and are ignored by Git.
 Using the CLI directly:
 
 ```bash
-python3 -m aoc new 2 --fetch       # Scaffold day 2 and download its input
-python3 -m aoc fetch 2             # Download input for day 2 (if not cached)
+python3 -m aoc new 2 --fetch       # Scaffold day 2 and download its input and example
+python3 -m aoc fetch 2             # Download input and example for day 2 (if not cached)
+python3 -m aoc fetch 2 --example-only            # Download only days/day02/example.txt
+python3 -m aoc fetch 2 --example-only --example-block 2  # Use the 2nd <pre><code> block
 python3 -m aoc run 1               # Run day 1 with inputs/day01.txt
 python3 -m aoc run 1 --example     # Run day 1 with days/day01/example.txt
 python3 -m aoc run --all           # Run all discovered days

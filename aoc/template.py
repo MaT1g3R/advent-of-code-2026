@@ -67,15 +67,15 @@ def scaffold_day(
     days_dir = root / "days"
     day_dir = days_dir / slug
 
-    targets = {
+    code_targets = {
         day_dir / "__init__.py": f'"""Solutions and tests for Day {day:02d}."""\n',
         day_dir / "solution.py": SOLUTION_TEMPLATE.format(day=day),
         day_dir / "test_solution.py": TEST_TEMPLATE.format(day=day, slug=slug),
-        day_dir / "example.txt": "",
     }
+    example_file = day_dir / "example.txt"
 
     if not force:
-        existing = [path for path in targets if path.exists()]
+        existing = [path for path in code_targets if path.exists()]
         if existing:
             joined = ", ".join(str(path) for path in existing)
             raise FileExistsError(
@@ -89,7 +89,11 @@ def scaffold_day(
 
     day_dir.mkdir(parents=True, exist_ok=True)
     created: list[Path] = []
-    for path, content in targets.items():
+    for path, content in code_targets.items():
         path.write_text(content, encoding="utf-8")
         created.append(path)
+
+    if force or not example_file.exists():
+        example_file.write_text("", encoding="utf-8")
+        created.append(example_file)
     return created

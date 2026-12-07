@@ -7,7 +7,7 @@ RUNS ?= 5
 help:
 	@echo "Targets:"
 	@echo "  make new DAY=2          Scaffold days/day02/"
-	@echo "  make fetch DAY=2        Download inputs/day02.txt"
+	@echo "  make fetch DAY=2        Download inputs/day02.txt and example.txt"
 	@echo "  make run DAY=1          Run Day 1 against cached input"
 	@echo "  make run-example DAY=1  Run Day 1 against example.txt"
 	@echo "  make run-all            Run all discovered days"

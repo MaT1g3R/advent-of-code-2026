@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from aoc import ROOT_DIR, YEAR
-from aoc.client import fetch_input
+from aoc.client import ExampleNotFoundError, fetch_example, fetch_input
 from aoc.io import day_slug
 from aoc.runner import (
     benchmark_day,
@@ -40,12 +40,40 @@ def _cmd_new(args: argparse.Namespace) -> int:
     if args.fetch:
         dest = fetch_input(args.day, year=args.year, force=args.force)
         print(f"Saved input to {dest.relative_to(ROOT_DIR)}")
+        try:
+            example_dest = fetch_example(args.day, year=args.year, force=args.force)
+        except ExampleNotFoundError as exc:
+            print(f"Warning: {exc}", file=sys.stderr)
+        else:
+            print(f"Saved example to {example_dest.relative_to(ROOT_DIR)}")
     return 0
 
 
 def _cmd_fetch(args: argparse.Namespace) -> int:
-    dest = fetch_input(args.day, year=args.year, force=args.force)
-    print(f"Input ready at {dest.relative_to(ROOT_DIR)}")
+    if not args.example_only:
+        dest = fetch_input(args.day, year=args.year, force=args.force)
+        print(f"Input ready at {dest.relative_to(ROOT_DIR)}")
+
+    if args.example_only:
+        example_dest = fetch_example(
+            args.day,
+            year=args.year,
+            force=args.force,
+            block=args.example_block,
+        )
+        print(f"Example ready at {example_dest.relative_to(ROOT_DIR)}")
+    else:
+        try:
+            example_dest = fetch_example(
+                args.day,
+                year=args.year,
+                force=args.force,
+                block=args.example_block,
+            )
+        except ExampleNotFoundError as exc:
+            print(f"Warning: {exc}", file=sys.stderr)
+        else:
+            print(f"Example ready at {example_dest.relative_to(ROOT_DIR)}")
     return 0
 
 
@@ -117,17 +145,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     new_parser = subparsers.add_parser("new", help="Scaffold files for a day")
     new_parser.add_argument("day", type=int, help="Day number (1-25)")
-    new_parser.add_argument("--fetch", action="store_true", help="Also download puzzle input")
+    new_parser.add_argument(
+        "--fetch", action="store_true", help="Also download puzzle input and example"
+    )
     new_parser.add_argument("--force", action="store_true", help="Overwrite existing files")
     new_parser.add_argument("--year", type=int, default=YEAR, help=f"Event year (default: {YEAR})")
     new_parser.set_defaults(handler=_cmd_new)
 
-    fetch_parser = subparsers.add_parser("fetch", help="Download and cache puzzle input")
+    fetch_parser = subparsers.add_parser(
+        "fetch", help="Download and cache puzzle input and example"
+    )
     fetch_parser.add_argument("day", type=int, help="Day number (1-25)")
     fetch_parser.add_argument(
         "--year", type=int, default=YEAR, help=f"Event year (default: {YEAR})"
     )
     fetch_parser.add_argument("--force", action="store_true", help="Re-download even if cached")
+    fetch_parser.add_argument(
+        "--example-only",
+        action="store_true",
+        help="Only fetch the example input (skip puzzle input)",
+    )
+    fetch_parser.add_argument(
+        "--example-block",
+        type=int,
+        default=1,
+        help="1-based <pre><code> block to extract as the example (default: 1)",
+    )
     fetch_parser.set_defaults(handler=_cmd_fetch)
 
     run_parser = subparsers.add_parser("run", help="Run solution(s)")

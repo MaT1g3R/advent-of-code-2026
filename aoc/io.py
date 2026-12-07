@@ -58,7 +58,10 @@ def read_input(
         hint = f"Check that the input file exists: {target}"
     elif example:
         target = example_path(day, root)
-        hint = f"Add example input to {target}"
+        hint = (
+            f"Fetch it with `python3 -m aoc fetch {day} --example-only` "
+            f"or add example input to {target}"
+        )
     else:
         target = input_path(day, root)
         hint = f"Fetch it with `python3 -m aoc fetch {day}` or save it to {target}"

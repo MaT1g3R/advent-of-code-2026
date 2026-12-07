@@ -1,5 +1,7 @@
 """Unit tests for AoC IO, client caching, templating, and runner."""
 
+import contextlib
+import io
 import os
 import tempfile
 import types
@@ -7,8 +9,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from aoc.client import fetch_input
-from aoc.io import day_slug, input_path, load_dotenv
+from aoc import ROOT_DIR
+from aoc.cli import main as cli_main
+from aoc.client import ExampleNotFoundError, extract_examples, fetch_example, fetch_input
+from aoc.io import day_slug, example_path, input_path, load_dotenv
 from aoc.runner import discover_days, format_duration, run_part
 from aoc.template import scaffold_day
 
@@ -58,6 +62,32 @@ class TestTemplate(unittest.TestCase):
             overwritten = scaffold_day(3, force=True, root=root)
             self.assertEqual(len(overwritten), 4)
 
+    def test_scaffold_day_preserves_prefetched_example(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefetched = example_path(4, root=root)
+            prefetched.parent.mkdir(parents=True, exist_ok=True)
+            prefetched.write_text("1 2\n3 4\n", encoding="utf-8")
+
+            created = scaffold_day(4, root=root)
+            self.assertEqual(len(created), 3)
+            self.assertNotIn(prefetched, created)
+            self.assertEqual(prefetched.read_text(encoding="utf-8"), "1 2\n3 4\n")
+
+
+class _FakeResponse:
+    def __init__(self, body: str) -> None:
+        self._body = body.encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> "_FakeResponse":
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
 
 class TestClient(unittest.TestCase):
     def test_fetch_input_uses_cached_file_without_network(self) -> None:
@@ -78,6 +108,206 @@ class TestClient(unittest.TestCase):
             with patch.dict(os.environ, {}, clear=True):
                 with self.assertRaises(RuntimeError):
                     fetch_input(2, root=root)
+
+    def test_extract_examples_parses_day_desc_blocks(self) -> None:
+        html = (
+            "<html><body>\n"
+            "  <pre><code>outside article</code></pre>\n"
+            '  <article class="day-desc">\n'
+            "    <p>Inline <code>not-an-example</code> text.</p>\n"
+            "    <pre><code>  first &lt;em&gt;&amp;&lt;/em&gt;\n"
+            "<em>highlight</em> &gt; second</code></pre>\n"
+            "    <pre><code>   \n</code></pre>\n"
+            "  </article>\n"
+            '  <article class="day-desc">\n'
+            "    <pre><code>part2-block</code></pre>\n"
+            "  </article>\n"
+            "</body></html>\n"
+        )
+        self.assertEqual(
+            extract_examples(html),
+            [
+                "  first <em>&</em>\nhighlight > second\n",
+                "part2-block\n",
+            ],
+        )
+
+    def test_fetch_example_uses_non_empty_cache_without_network(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cached = example_path(2, root=root)
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_text("cached-example\n", encoding="utf-8")
+
+            with patch("urllib.request.urlopen") as mock_open:
+                result = fetch_example(2, root=root)
+                self.assertEqual(result, cached)
+                mock_open.assert_not_called()
+
+    def test_fetch_example_fetches_empty_scaffold_without_session(self) -> None:
+        html = '<article class="day-desc"><pre><code>10\n20</code></pre></article>'
+        captured_requests: list[object] = []
+
+        def fake_urlopen(req: object, timeout: int = 15) -> _FakeResponse:
+            captured_requests.append(req)
+            return _FakeResponse(html)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scaffold_day(2, root=root)
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch("urllib.request.urlopen", side_effect=fake_urlopen),
+            ):
+                dest = fetch_example(2, root=root)
+
+            self.assertEqual(dest, example_path(2, root=root))
+            self.assertEqual(dest.read_text(encoding="utf-8"), "10\n20\n")
+            self.assertEqual(len(captured_requests), 1)
+            headers = dict(captured_requests[0].header_items())
+            self.assertIn("User-agent", headers)
+            self.assertNotIn("Cookie", headers)
+
+    def test_fetch_example_sends_cookie_selects_block_and_forces_overwrite(self) -> None:
+        html = (
+            '<article class="day-desc">'
+            "<pre><code>first</code></pre>"
+            "<pre><code>second</code></pre>"
+            "</article>"
+        )
+        captured_requests: list[object] = []
+
+        def fake_urlopen(req: object, timeout: int = 15) -> _FakeResponse:
+            captured_requests.append(req)
+            return _FakeResponse(html)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = example_path(2, root=root)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text("stale\n", encoding="utf-8")
+
+            with (
+                patch.dict(os.environ, {"AOC_SESSION": "abc123"}, clear=True),
+                patch("urllib.request.urlopen", side_effect=fake_urlopen),
+            ):
+                fetch_example(2, force=True, block=2, root=root)
+
+            self.assertEqual(dest.read_text(encoding="utf-8"), "second\n")
+            headers = dict(captured_requests[0].header_items())
+            self.assertEqual(headers.get("Cookie"), "session=abc123")
+
+    def test_fetch_example_error_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(ValueError):
+                fetch_example(2, block=0, root=root)
+
+            with patch(
+                "urllib.request.urlopen",
+                return_value=_FakeResponse('<article class="day-desc"><p>No code</p></article>'),
+            ):
+                with self.assertRaises(ExampleNotFoundError):
+                    fetch_example(2, root=root)
+
+            with patch(
+                "urllib.request.urlopen",
+                return_value=_FakeResponse(
+                    '<article class="day-desc"><pre><code>only-one</code></pre></article>'
+                ),
+            ):
+                with self.assertRaises(ValueError):
+                    fetch_example(2, block=2, root=root)
+
+
+class TestCLI(unittest.TestCase):
+    def test_cli_fetch_downloads_input_and_example_with_warning_fallback(self) -> None:
+        input_dest = ROOT_DIR / "inputs" / "day02.txt"
+        example_dest = ROOT_DIR / "days" / "day02" / "example.txt"
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        with (
+            patch("aoc.cli.fetch_input", return_value=input_dest) as mock_input,
+            patch("aoc.cli.fetch_example", return_value=example_dest) as mock_example,
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = cli_main(["fetch", "2"])
+
+        self.assertEqual(code, 0)
+        mock_input.assert_called_once_with(2, year=2026, force=False)
+        mock_example.assert_called_once_with(2, year=2026, force=False, block=1)
+        self.assertIn("Input ready at inputs/day02.txt", stdout.getvalue())
+        self.assertIn("Example ready at days/day02/example.txt", stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            patch("aoc.cli.fetch_input", return_value=input_dest),
+            patch(
+                "aoc.cli.fetch_example",
+                side_effect=ExampleNotFoundError("No example code block found"),
+            ),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = cli_main(["fetch", "2"])
+
+        self.assertEqual(code, 0)
+        self.assertIn("Warning: No example code block found", stderr.getvalue())
+
+    def test_cli_fetch_example_only_and_block(self) -> None:
+        example_dest = ROOT_DIR / "days" / "day02" / "example.txt"
+        stdout = io.StringIO()
+
+        with (
+            patch("aoc.cli.fetch_input") as mock_input,
+            patch("aoc.cli.fetch_example", return_value=example_dest) as mock_example,
+            contextlib.redirect_stdout(stdout),
+        ):
+            code = cli_main(["fetch", "2", "--example-only", "--example-block", "2"])
+
+        self.assertEqual(code, 0)
+        mock_input.assert_not_called()
+        mock_example.assert_called_once_with(2, year=2026, force=False, block=2)
+        self.assertIn("Example ready at days/day02/example.txt", stdout.getvalue())
+
+        stderr = io.StringIO()
+        with (
+            patch("aoc.cli.fetch_input"),
+            patch(
+                "aoc.cli.fetch_example",
+                side_effect=ExampleNotFoundError("No example code block found"),
+            ),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = cli_main(["fetch", "2", "--example-only"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("Error: No example code block found", stderr.getvalue())
+
+    def test_cli_new_with_fetch_calls_both_downloaders(self) -> None:
+        created = [ROOT_DIR / "days" / "day02" / "solution.py"]
+        input_dest = ROOT_DIR / "inputs" / "day02.txt"
+        example_dest = ROOT_DIR / "days" / "day02" / "example.txt"
+        stdout = io.StringIO()
+
+        with (
+            patch("aoc.cli.scaffold_day", return_value=created) as mock_scaffold,
+            patch("aoc.cli.fetch_input", return_value=input_dest) as mock_input,
+            patch("aoc.cli.fetch_example", return_value=example_dest) as mock_example,
+            contextlib.redirect_stdout(stdout),
+        ):
+            code = cli_main(["new", "2", "--fetch"])
+
+        self.assertEqual(code, 0)
+        mock_scaffold.assert_called_once_with(2, force=False)
+        mock_input.assert_called_once_with(2, year=2026, force=False)
+        mock_example.assert_called_once_with(2, year=2026, force=False)
+        self.assertIn("Saved input to inputs/day02.txt", stdout.getvalue())
+        self.assertIn("Saved example to days/day02/example.txt", stdout.getvalue())
 
 
 class TestRunner(unittest.TestCase):
