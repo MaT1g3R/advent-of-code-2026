@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "advent-of-code-2026"
+version = "0.1.0"
+description = "Advent of Code 2026 solutions and tooling in Python"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[project.scripts]
+aoc = "aoc.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["aoc*", "days*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "days"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
