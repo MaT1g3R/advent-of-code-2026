@@ -74,6 +74,20 @@ class TestTemplate(unittest.TestCase):
             self.assertNotIn(prefetched, created)
             self.assertEqual(prefetched.read_text(encoding="utf-8"), "1 2\n3 4\n")
 
+    def test_scaffold_solution_allows_arbitrary_parsed_data_type(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scaffold_day(5, root=root)
+            solution_file = root / "days" / "day05" / "solution.py"
+            source = solution_file.read_text(encoding="utf-8")
+
+            self.assertIn("from typing import Any", source)
+            self.assertIn("type Data = Any", source)
+            self.assertIn("def parse(raw: str) -> Data:", source)
+            self.assertIn("def part1(data: Data) -> object:", source)
+            self.assertIn("def part2(data: Data) -> object:", source)
+            compile(source, str(solution_file), "exec")
+
 
 class _FakeResponse:
     def __init__(self, body: str) -> None:
@@ -331,6 +345,29 @@ class TestRunner(unittest.TestCase):
         res_stub = run_part(stub_mod, "abc", 1)
         self.assertTrue(res_stub.not_implemented)
         self.assertIsNone(res_stub.answer)
+
+    def test_run_part_supports_arbitrary_parse_return_types(self) -> None:
+        iter_mod = types.SimpleNamespace(
+            parse=lambda raw: map(int, raw.split()),
+            part1=lambda data: sum(data),
+            part2=lambda data: len(list(data)),
+        )
+        self.assertEqual(run_part(iter_mod, "10 20 30", 1).answer, 60)
+        self.assertEqual(run_part(iter_mod, "10 20 30", 2).answer, 3)
+
+        dict_mod = types.SimpleNamespace(
+            parse=lambda raw: {"items": tuple(raw.splitlines()), "count": len(raw.splitlines())},
+            part1=lambda data: (data["count"], data["items"][0]),
+            part2=lambda data: data["items"][-1],
+        )
+        self.assertEqual(run_part(dict_mod, "a\nb\n", 1).answer, (2, "a"))
+        self.assertEqual(run_part(dict_mod, "a\nb\n", 2).answer, "b")
+
+        none_mod = types.SimpleNamespace(
+            parse=lambda _raw: None,
+            part1=lambda data: data is None,
+        )
+        self.assertTrue(run_part(none_mod, "ignored", 1).answer)
 
     def test_format_duration(self) -> None:
         self.assertEqual(format_duration(500), "500 ns")

@@ -7,20 +7,24 @@ from aoc.io import day_slug
 
 SOLUTION_TEMPLATE = '''"""Advent of Code 2026 — Day {day:02d}."""
 
+from typing import Any
+
 from aoc.runner import run_day_cli
 
+type Data = Any
 
-def parse(raw: str) -> str:
+
+def parse(raw: str) -> Data:
     """Parse raw puzzle input."""
     return raw.rstrip("\\n")
 
 
-def part1(data: str) -> object:
+def part1(data: Data) -> object:
     """Solve part 1."""
     raise NotImplementedError
 
 
-def part2(data: str) -> object:
+def part2(data: Data) -> object:
     """Solve part 2."""
     raise NotImplementedError
 
